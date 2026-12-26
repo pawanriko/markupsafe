@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import collections.abc as cabc
+import html
+import re
 import string
 import typing as t
+
+_ENTITY_RE = re.compile(r"(&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);)")
 
 try:
     from ._speedups import _escape_inner
@@ -252,17 +256,59 @@ class Markup(str):
     def __getitem__(self, key: t.SupportsIndex | slice, /) -> te.Self:
         return self.__class__(super().__getitem__(key))
 
+    def _transform_case(self, mode: str, /) -> te.Self:
+        parts = _ENTITY_RE.split(str(self))
+        result: list[str] = []
+        prev_cased = False
+        first = True
+
+        for index, part in enumerate(parts):
+            if index % 2 == 1:
+                # Character reference, keep it unchanged.
+                result.append(part)
+
+                if mode == "title":
+                    unescaped = html.unescape(part)
+
+                    if unescaped:
+                        last = unescaped[-1]
+                        prev_cased = last.islower() or last.isupper() or last.istitle()
+
+                first = False
+                continue
+
+            if mode == "title":
+                if prev_cased:
+                    transformed = ("a" + part).title()[1:]
+                else:
+                    transformed = part.title()
+
+                if part:
+                    last = part[-1]
+                    prev_cased = last.islower() or last.isupper() or last.istitle()
+            elif mode == "capitalize":
+                transformed = part.capitalize() if first else part.lower()
+            else:
+                transformed = getattr(part, mode)()
+
+            if part:
+                first = False
+
+            result.append(transformed)
+
+        return self.__class__("".join(result))
+
     def capitalize(self, /) -> te.Self:
-        return self.__class__(super().capitalize())
+        return self._transform_case("capitalize")
 
     def title(self, /) -> te.Self:
-        return self.__class__(super().title())
+        return self._transform_case("title")
 
     def lower(self, /) -> te.Self:
-        return self.__class__(super().lower())
+        return self._transform_case("lower")
 
     def upper(self, /) -> te.Self:
-        return self.__class__(super().upper())
+        return self._transform_case("upper")
 
     def replace(self, old: str, new: str, count: t.SupportsIndex = -1, /) -> te.Self:
         return self.__class__(super().replace(old, self.escape(new), count))
@@ -296,13 +342,13 @@ class Markup(str):
         return self.__class__(super().expandtabs(tabsize))
 
     def swapcase(self, /) -> te.Self:
-        return self.__class__(super().swapcase())
+        return self._transform_case("swapcase")
 
     def zfill(self, width: t.SupportsIndex, /) -> te.Self:
         return self.__class__(super().zfill(width))
 
     def casefold(self, /) -> te.Self:
-        return self.__class__(super().casefold())
+        return self._transform_case("casefold")
 
     def removeprefix(self, prefix: str, /) -> te.Self:
         return self.__class__(super().removeprefix(prefix))
